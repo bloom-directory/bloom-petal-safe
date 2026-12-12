@@ -399,9 +399,14 @@ fn backend(message: impl Into<String>) -> DispatchResponse {
 }
 fn sdk_error(error: SdkError) -> DispatchResponse {
     match error {
-        SdkError::Host(HostStatus::NotFound) => not_found(error.message()),
         SdkError::Host(HostStatus::Denied) => denied("operation denied by Bloom"),
         error => backend(error.message()),
+    }
+}
+fn load_error(error: SdkError, label: &str) -> DispatchResponse {
+    match error {
+        SdkError::Host(HostStatus::NotFound) => not_found(format!("{label} not found")),
+        error => sdk_error(error),
     }
 }
 
@@ -729,7 +734,7 @@ pub fn service_key_safes(wallet: &str, index: &str) -> Result<Vec<String>, Dispa
 }
 
 fn load<T: for<'de> Deserialize<'de>>(key: &str, label: &str) -> Result<T, DispatchResponse> {
-    let bytes = petal::sdk::store_get(key, MAX_BODY).map_err(sdk_error)?;
+    let bytes = petal::sdk::store_get(key, MAX_BODY).map_err(|e| load_error(e, label))?;
     serde_json::from_slice(&bytes).map_err(|e| backend(format!("stored {label} is invalid: {e}")))
 }
 fn save<T: Serialize>(key: &str, value: &T) -> Result<(), DispatchResponse> {
@@ -4472,11 +4477,19 @@ mod tests {
     }
 
     #[test]
-    fn sdk_error_maps_not_found_to_minus_one() {
-        let DispatchResponse::Error { code, .. } = sdk_error(SdkError::Host(HostStatus::NotFound))
+    fn load_error_maps_not_found_to_minus_one_with_label() {
+        let DispatchResponse::Error { code, message } =
+            load_error(SdkError::Host(HostStatus::NotFound), "Safe transaction")
         else {
             panic!("expected DispatchResponse::Error");
         };
         assert_eq!(code, -1);
+        assert_eq!(message, "Safe transaction not found");
+
+        let DispatchResponse::Error { code, .. } = sdk_error(SdkError::Host(HostStatus::NotFound))
+        else {
+            panic!("expected DispatchResponse::Error");
+        };
+        assert_eq!(code, -4);
     }
 }
