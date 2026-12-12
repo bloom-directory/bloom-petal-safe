@@ -385,6 +385,9 @@ fn zero_string() -> String {
 fn empty_hex() -> String {
     "0x".into()
 }
+fn not_found(message: impl Into<String>) -> DispatchResponse {
+    petal::error(-1, message)
+}
 fn invalid(message: impl Into<String>) -> DispatchResponse {
     petal::error(-3, message)
 }
@@ -396,6 +399,7 @@ fn backend(message: impl Into<String>) -> DispatchResponse {
 }
 fn sdk_error(error: SdkError) -> DispatchResponse {
     match error {
+        SdkError::Host(HostStatus::NotFound) => not_found(error.message()),
         SdkError::Host(HostStatus::Denied) => denied("operation denied by Bloom"),
         error => backend(error.message()),
     }
@@ -4465,5 +4469,14 @@ mod tests {
             format!("{:#066x}", fallback_slot()),
             "0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5"
         );
+    }
+
+    #[test]
+    fn sdk_error_maps_not_found_to_minus_one() {
+        let DispatchResponse::Error { code, .. } = sdk_error(SdkError::Host(HostStatus::NotFound))
+        else {
+            panic!("expected DispatchResponse::Error");
+        };
+        assert_eq!(code, -1);
     }
 }
