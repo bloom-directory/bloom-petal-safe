@@ -2996,12 +2996,14 @@ fn stage_deployment(
     {
         return Err(invalid("chain must be a configured Bloom chain name"));
     }
-    if let Ok(previous) = load::<DeploymentState>(&deployment_key(wallet, safe_id), "deployment")
-        && !attempt_ended(&deployment_phase(&previous))
-    {
-        return Err(denied(
-            "a deployment is already recorded under this id; use another id",
-        ));
+    match load::<DeploymentState>(&deployment_key(wallet, safe_id), "deployment") {
+        Ok(previous) if !attempt_ended(&deployment_phase(&previous)) => {
+            return Err(denied(
+                "a deployment is already recorded under this id; use another id",
+            ));
+        }
+        Ok(_) | Err(DispatchResponse::Error { code: -1, .. }) => {}
+        Err(err) => return Err(err),
     }
     let contracts = FACTORIES
         .iter()
