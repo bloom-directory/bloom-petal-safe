@@ -385,6 +385,9 @@ fn zero_string() -> String {
 fn empty_hex() -> String {
     "0x".into()
 }
+fn not_found(message: impl Into<String>) -> DispatchResponse {
+    petal::error(-1, message)
+}
 fn invalid(message: impl Into<String>) -> DispatchResponse {
     petal::error(-3, message)
 }
@@ -398,6 +401,12 @@ fn sdk_error(error: SdkError) -> DispatchResponse {
     match error {
         SdkError::Host(HostStatus::Denied) => denied("operation denied by Bloom"),
         error => backend(error.message()),
+    }
+}
+fn load_error(error: SdkError, label: &str) -> DispatchResponse {
+    match error {
+        SdkError::Host(HostStatus::NotFound) => not_found(format!("{label} not found")),
+        error => sdk_error(error),
     }
 }
 
@@ -725,7 +734,7 @@ pub fn service_key_safes(wallet: &str, index: &str) -> Result<Vec<String>, Dispa
 }
 
 fn load<T: for<'de> Deserialize<'de>>(key: &str, label: &str) -> Result<T, DispatchResponse> {
-    let bytes = petal::sdk::store_get(key, MAX_BODY).map_err(sdk_error)?;
+    let bytes = petal::sdk::store_get(key, MAX_BODY).map_err(|e| load_error(e, label))?;
     serde_json::from_slice(&bytes).map_err(|e| backend(format!("stored {label} is invalid: {e}")))
 }
 fn save<T: Serialize>(key: &str, value: &T) -> Result<(), DispatchResponse> {
@@ -2987,12 +2996,14 @@ fn stage_deployment(
     {
         return Err(invalid("chain must be a configured Bloom chain name"));
     }
-    if let Ok(previous) = load::<DeploymentState>(&deployment_key(wallet, safe_id), "deployment")
-        && !attempt_ended(&deployment_phase(&previous))
-    {
-        return Err(denied(
-            "a deployment is already recorded under this id; use another id",
-        ));
+    match load::<DeploymentState>(&deployment_key(wallet, safe_id), "deployment") {
+        Ok(previous) if !attempt_ended(&deployment_phase(&previous)) => {
+            return Err(denied(
+                "a deployment is already recorded under this id; use another id",
+            ));
+        }
+        Ok(_) | Err(DispatchResponse::Error { code: -1, .. }) => {}
+        Err(err) => return Err(err),
     }
     let contracts = FACTORIES
         .iter()
@@ -4465,5 +4476,22 @@ mod tests {
             format!("{:#066x}", fallback_slot()),
             "0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5"
         );
+    }
+
+    #[test]
+    fn load_error_maps_not_found_to_minus_one_with_label() {
+        let DispatchResponse::Error { code, message } =
+            load_error(SdkError::Host(HostStatus::NotFound), "Safe transaction")
+        else {
+            panic!("expected DispatchResponse::Error");
+        };
+        assert_eq!(code, -1);
+        assert_eq!(message, "Safe transaction not found");
+
+        let DispatchResponse::Error { code, .. } = sdk_error(SdkError::Host(HostStatus::NotFound))
+        else {
+            panic!("expected DispatchResponse::Error");
+        };
+        assert_eq!(code, -4);
     }
 }
