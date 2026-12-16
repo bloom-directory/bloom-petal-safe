@@ -8,9 +8,9 @@ publish = false
 crate-type = ["rlib"]
 
 [dependencies]
-alloy-dyn-abi = { version = "=1.6.1", default-features = false, features = ["std"] }
-alloy-primitives = { version = "=1.6.1", default-features = false, features = ["std", "k256"] }
-alloy-sol-types = { version = "=1.6.1", default-features = false, features = ["std", "json"] }
+alloy-dyn-abi = { version = "=1.8.1", default-features = false, features = ["std"] }
+alloy-primitives = { version = "=1.8.1", default-features = false, features = ["std", "k256"] }
+alloy-sol-types = { version = "=1.8.1", default-features = false, features = ["std", "json"] }
 hex = "0.4"
 petal = { package = "bloom-petal-sdk", git = "https://github.com/bloom-directory/petal", rev = "2beed2ff344ce2b0c112e07096027e1ae0404007" }
 serde = { version = "1", features = ["derive"] }
