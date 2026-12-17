@@ -12,10 +12,17 @@ jobs:
         with:
           targets: wasm32-unknown-unknown, wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
-      - run: cargo install wasm-tools --version 1.255.0 --locked
+      # scripts/petal.sh installs the petal CLI of the SDK commit that
+      # route/Cargo.lock pins, and the wasm-tools release it builds with, so
+      # this cache follows the lockfile.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/bloom-petal
+          key: petal-tools-${{ runner.os }}-${{ hashFiles('route/Cargo.lock') }}
       - run: cargo test --manifest-path route/Cargo.toml
       - run: cargo clippy --manifest-path route/Cargo.toml --all-targets -- -D warnings
       - run: scripts/build.sh
+      - run: scripts/petal.sh check
   anvil:
     runs-on: ubuntu-latest
     steps:
