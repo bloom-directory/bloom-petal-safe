@@ -1,12 +1,7 @@
-#!/usr/bin/env bash
-set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PETAL_REV="2beed2ff344ce2b0c112e07096027e1ae0404007"
-"$ROOT/scripts/check-route-architecture.sh"
-if [[ -n "${PETAL_BIN:-}" ]]; then
-  "$PETAL_BIN" build --root "$ROOT"
-else
-  tool_root="$ROOT/target/petal-tool"
-  cargo install --git https://github.com/bloom-directory/petal --rev "$PETAL_REV" --locked --root "$tool_root" bloom-petal-cli
-  "$tool_root/bin/petal" build --root "$ROOT"
-fi
+#!/bin/sh
+# Check the route architecture, then build every route component into
+# petal/safe/. The release workflow runs this with PETAL_BIN set to the CLI it
+# built; elsewhere scripts/petal.sh runs the CLI of this Petal's SDK release.
+set -eu
+"$(dirname -- "$0")/check-route-architecture.sh"
+exec "$(dirname -- "$0")/petal.sh" build
