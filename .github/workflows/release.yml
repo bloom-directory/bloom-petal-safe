@@ -14,10 +14,10 @@ concurrency:
 
 jobs:
   release:
-    # The full commit that the SDK tag in route/Cargo.toml names; a tag could
-    # move. The workflow builds and packages with the petal CLI of the SDK
-    # commit route/Cargo.lock pins, the one scripts/build.sh runs, so a release
-    # is byte-identical to a local build.
+    # The full SDK commit route/Cargo.toml pins. The workflow builds and
+    # packages with the petal CLI of the SDK commit route/Cargo.lock pins, the
+    # one scripts/build.sh runs, so a release is byte-identical to a local
+    # build. CI fails while the two differ.
     uses: bloom-directory/petal/.github/workflows/release-petal.yml@f06f82cb1bd64e9e7764b2c76dc6fb6499ca30ae
     with:
       petal-name: safe

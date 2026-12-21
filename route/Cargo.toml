@@ -7,11 +7,14 @@ publish = false
 [workspace]
 
 [workspace.dependencies]
-# The SDK release this Petal follows. The scripts and workflows run the petal
-# CLI of the same release. To upgrade, change the tag, run
+# The SDK release this Petal follows: the commit its v0.2.0 tag names, pinned
+# by commit because a tag could move. The scripts and workflows run the petal
+# CLI of the same commit. To upgrade, set the rev to the commit the new
+# release tag names, run
 #   cargo update --manifest-path route/Cargo.toml -p bloom-petal-sdk
-# then pin .github/workflows/release.yml to the commit the new tag names.
-petal = { package = "bloom-petal-sdk", git = "https://github.com/bloom-directory/petal", tag = "v0.2.0" }
+# then pin .github/workflows/release.yml to the same commit. CI fails while the
+# two differ.
+petal = { package = "bloom-petal-sdk", git = "https://github.com/bloom-directory/petal", rev = "f06f82cb1bd64e9e7764b2c76dc6fb6499ca30ae" }
 
 [lib]
 crate-type = ["rlib"]

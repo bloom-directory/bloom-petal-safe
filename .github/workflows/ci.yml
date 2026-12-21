@@ -8,6 +8,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # release.yml runs the release workflow of one SDK commit, and that
+      # workflow packages with the petal CLI of the commit route/Cargo.lock
+      # pins, so the two must be the same commit.
+      - name: Check the release workflow pins the locked SDK commit
+        run: |
+          locked=$(grep -A2 '^name = "bloom-petal-sdk"$' route/Cargo.lock | sed -n 's/^source = "git+.*#\([0-9a-f]\{40\}\)"$/\1/p')
+          used=$(sed -n 's|^ *uses: bloom-directory/petal/.github/workflows/release-petal.yml@\([0-9a-f]\{40\}\)$|\1|p' .github/workflows/release.yml)
+          if [ -z "$locked" ] || [ "$locked" != "$used" ]; then
+            echo "::error file=.github/workflows/release.yml::release.yml runs release-petal.yml at ${used:-no full commit}, but route/Cargo.lock pins bloom-petal-sdk at ${locked:-no commit}; pin both to one commit"
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown, wasm32-wasip2

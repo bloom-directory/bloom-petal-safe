@@ -542,7 +542,7 @@ dependencies = [
 [[package]]
 name = "bloom-petal-sdk"
 version = "0.2.0"
-source = "git+https://github.com/bloom-directory/petal?tag=v0.2.0#f06f82cb1bd64e9e7764b2c76dc6fb6499ca30ae"
+source = "git+https://github.com/bloom-directory/petal?rev=f06f82cb1bd64e9e7764b2c76dc6fb6499ca30ae#f06f82cb1bd64e9e7764b2c76dc6fb6499ca30ae"
 dependencies = [
  "getrandom 0.2.17",
  "serde",
