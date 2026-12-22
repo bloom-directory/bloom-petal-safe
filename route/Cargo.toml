@@ -4,6 +4,20 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[workspace]
+
+[workspace.dependencies]
+# The SDK release this Petal follows: the commit its v0.2.0 tag names, pinned
+# by commit because a tag could move. The scripts and workflows run the petal
+# CLI of the same commit. To upgrade, set the rev to the commit the new
+# release tag names, run
+#   cargo update --manifest-path route/Cargo.toml -p bloom-petal-sdk
+# then pin .github/workflows/release.yml to the same commit. CI fails while the
+# two differ.
+# Nothing checks that the rev is a release tag commit, only that it is on the
+# SDK master or in a release, so copy it from the tag.
+petal = { package = "bloom-petal-sdk", git = "https://github.com/bloom-directory/petal", rev = "f06f82cb1bd64e9e7764b2c76dc6fb6499ca30ae" }
+
 [lib]
 crate-type = ["rlib"]
 
@@ -12,7 +26,7 @@ alloy-dyn-abi = { version = "=1.8.1", default-features = false, features = ["std
 alloy-primitives = { version = "=1.8.1", default-features = false, features = ["std", "k256"] }
 alloy-sol-types = { version = "=1.8.1", default-features = false, features = ["std", "json"] }
 hex = "0.4"
-petal = { package = "bloom-petal-sdk", git = "https://github.com/bloom-directory/petal", rev = "2beed2ff344ce2b0c112e07096027e1ae0404007" }
+petal = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_jcs = "0.1"
 serde_json = "1"

@@ -9,8 +9,8 @@ use alloy_dyn_abi::{DynSolType, DynSolValue};
 use alloy_primitives::{Address, B256, Signature, U256, keccak256};
 use alloy_sol_types::{SolCall, sol};
 use petal::{
-    DispatchResponse, HostStatus, HttpRequest, PayloadSignRequest, SdkError, SignOutcome,
-    SignSelector,
+    DispatchResponse, HostStatus, HttpRequest, OutboxInspection, PayloadSignRequest, SdkError,
+    SignOutcome, SignSelector,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -1650,6 +1650,34 @@ fn route_id(ctx: &petal::Ctx) -> Result<&str, DispatchResponse> {
         .ok_or_else(|| backend("trusted route id is unavailable"))
 }
 
+/// The exact request Bloom signs to confirm a Safe transaction.
+fn confirm_request(
+    wallet: &str,
+    preimage: Vec<u8>,
+    hash: B256,
+    claim: Vec<u8>,
+    action: Vec<u8>,
+) -> PayloadSignRequest {
+    PayloadSignRequest {
+        wallet: wallet.into(),
+        preimage,
+        claimed_hash: hash.0,
+        signature_algorithm: "secp256k1-keccak256-recoverable".into(),
+        operation_class: "safe.transaction.confirm".into(),
+        petal_use_claim_jcs: claim,
+        claim_assurance_evidence: None,
+        // No hint: Bloom derives the exact request id from the package hash,
+        // route, wallet, class, hash and claim, finds the approval by it, and
+        // refuses a hint that differs. The recorded action id can differ,
+        // after a package upgrade or when it named a wallet policy update.
+        approval_hint: None,
+        action: Some(action),
+        advisory: None,
+        selector: SignSelector::Exact,
+        key_ref_jcs: None,
+    }
+}
+
 fn claim(ctx: &petal::Ctx, preimage: &[u8], hash: B256) -> Result<Vec<u8>, DispatchResponse> {
     let route = route_id(ctx)?;
     let payload_digest = petal::payload_batch_digest(&[petal::PayloadSignItem {
@@ -1831,20 +1859,7 @@ fn authorize(
         Ok(v) => v,
         Err(e) => return e,
     };
-    match petal::sdk::sign_payload(&PayloadSignRequest {
-        wallet: wallet.into(),
-        preimage,
-        claimed_hash: hash.0,
-        signature_algorithm: "secp256k1-keccak256-recoverable".into(),
-        operation_class: "safe.transaction.confirm".into(),
-        petal_use_claim_jcs: claim,
-        claim_assurance_evidence: None,
-        approval_hint: state.approval_action_id.clone(),
-        action: Some(action),
-        advisory: None,
-        selector: SignSelector::Exact,
-        key_ref_jcs: None,
-    }) {
+    match petal::sdk::sign_payload(&confirm_request(wallet, preimage, hash, claim, action)) {
         Ok(SignOutcome::ApprovalPending { action_id, .. }) => {
             state.phase = "approval_required".into();
             state.approval_action_id = Some(action_id);
@@ -2997,12 +3012,8 @@ fn stage_deployment(
         return Err(invalid("chain must be a configured Bloom chain name"));
     }
     match load::<DeploymentState>(&deployment_key(wallet, safe_id), "deployment") {
-        Ok(previous) if !attempt_ended(&deployment_phase(&previous)) => {
-            return Err(denied(
-                "a deployment is already recorded under this id; use another id",
-            ));
-        }
-        Ok(_) | Err(DispatchResponse::Error { code: -1, .. }) => {}
+        Ok(previous) => require_replaceable_deployment(previous, petal::sdk::tx_inspect)?,
+        Err(DispatchResponse::Error { code: -1, .. }) => {}
         Err(err) => return Err(err),
     }
     let contracts = FACTORIES
@@ -3102,6 +3113,39 @@ fn deployment_phase(state: &DeploymentState) -> String {
     }
 }
 
+/// Refuse to stage a deployment under an id whose recorded attempt has not
+/// ended. Only a read records what the outbox reported, so look again here:
+/// an attempt that failed since then may be replaced.
+fn require_replaceable_deployment(
+    mut previous: DeploymentState,
+    inspect: impl FnOnce(&str, &str, &str) -> Result<OutboxInspection, SdkError>,
+) -> Result<(), DispatchResponse> {
+    refresh_deployment(&mut previous, inspect);
+    if attempt_ended(&deployment_phase(&previous)) {
+        Ok(())
+    } else {
+        Err(denied(
+            "a deployment is already recorded under this id; use another id",
+        ))
+    }
+}
+
+/// Bring a recorded deployment up to date with Bloom's outbox, which
+/// `inspect` reads. False when the outbox could not be read, leaving the
+/// record as it was.
+fn refresh_deployment(
+    state: &mut DeploymentState,
+    inspect: impl FnOnce(&str, &str, &str) -> Result<OutboxInspection, SdkError>,
+) -> bool {
+    let Ok(inspection) = inspect(&state.wallet, &state.chain, &state.outbox_id) else {
+        return false;
+    };
+    state.deployment_status = Some(inspection.state);
+    state.deployment_tx_hash = inspection.tx_hash;
+    state.phase = deployment_phase(state);
+    true
+}
+
 pub fn read_deployment(wallet: &str, index: &str, safe_id: &str) -> DispatchResponse {
     let index = match validate_index(index) {
         Ok(index) => index,
@@ -3114,10 +3158,7 @@ pub fn read_deployment(wallet: &str, index: &str, safe_id: &str) -> DispatchResp
         Ok(v) => v,
         Err(e) => return e,
     };
-    if let Ok(inspection) = petal::sdk::tx_inspect(&state.wallet, &state.chain, &state.outbox_id) {
-        state.deployment_status = Some(inspection.state);
-        state.deployment_tx_hash = inspection.tx_hash;
-        state.phase = deployment_phase(&state);
+    if refresh_deployment(&mut state, petal::sdk::tx_inspect) {
         let _ = save(&deployment_key(wallet, safe_id), &state);
     }
     // Code at the address is what proves the Safe exists; binding it then
@@ -3190,6 +3231,27 @@ mod tests {
     use super::*;
 
     const NONE_APPROVED: fn(Address, B256) -> Result<bool, DispatchResponse> = |_, _| Ok(false);
+
+    /// Bloom finds the owner approval by the request id it derives and refuses
+    /// a hint that differs, as a recorded action id would after a package
+    /// upgrade. So a confirm names no hint, and its retry is the request the
+    /// owner approved.
+    #[test]
+    fn a_confirm_retry_names_no_approval_hint() {
+        let build = || {
+            confirm_request(
+                "main",
+                vec![1],
+                B256::repeat_byte(2),
+                b"{}".to_vec(),
+                b"{}".to_vec(),
+            )
+        };
+        let request = build();
+        assert_eq!(request.approval_hint, None);
+        assert_eq!(request.selector, SignSelector::Exact);
+        assert_eq!(request, build());
+    }
 
     fn tx() -> SafeTx {
         SafeTx {
@@ -4118,6 +4180,55 @@ mod tests {
         assert!(attempt_ended("execution_cancelled"));
         assert!(!attempt_ended("execution_staged"));
         assert!(!attempt_ended("executed"));
+    }
+
+    #[test]
+    fn a_staged_deployment_the_outbox_failed_may_be_replaced_before_any_read() {
+        // The record still says staged until something looks at the outbox.
+        // The write looks too, so the next attempt is not refused.
+        let staged = DeploymentState {
+            schema: "bloom.safe.deployment.v1".into(),
+            wallet: "main".into(),
+            safe_id: "s1".into(),
+            chain: "arbitrum".into(),
+            chain_id: "42161".into(),
+            safe_version: "1.4.1".into(),
+            owners: vec!["0x70997970c51812dc3a010c7d01b50e0d17dc79c8".into()],
+            threshold: "1".into(),
+            salt_nonce: "7".into(),
+            factory: "0x4e1dcf7ad4e460cfd30791ccc4f9c8a4f820ec67".into(),
+            singleton: "0x29fcb43b46531bca003ddc8fcb67ffe91900c762".into(),
+            fallback_handler: "0xfd0732dc9e303f09fcef3a7388ad10a83459ec99".into(),
+            safe_address: "0xd4ecbadc309a9b55d98d9027bd0d0b5e733cebf4".into(),
+            outbox_id: "0001-25090".into(),
+            phase: "deployment_staged".into(),
+            deployment_status: Some("staged".into()),
+            deployment_tx_hash: None,
+        };
+        assert!(!attempt_ended(&deployment_phase(&staged)));
+        for (outbox_state, replaceable) in [
+            (Some("failed"), true),
+            (Some("reverted"), true),
+            (Some("cancelled"), true),
+            (Some("pending"), false),
+            (Some("sent"), false),
+            (Some("success"), false),
+            // An outbox that cannot be read leaves the record staged.
+            (None, false),
+        ] {
+            let outcome = require_replaceable_deployment(staged.clone(), |wallet, chain, id| {
+                assert_eq!((wallet, chain, id), ("main", "arbitrum", "0001-25090"));
+                outbox_state
+                    .map(|state| OutboxInspection {
+                        outbox_id: id.into(),
+                        state: state.into(),
+                        tx_hash: None,
+                        receipt_json: None,
+                    })
+                    .ok_or(SdkError::Host(HostStatus::Backend))
+            });
+            assert_eq!(outcome.is_ok(), replaceable, "{outbox_state:?}");
+        }
     }
 
     fn delegate_binding() -> Binding {

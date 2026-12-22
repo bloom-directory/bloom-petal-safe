@@ -8,14 +8,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # release.yml runs the release workflow of one SDK commit, and that
+      # workflow packages with the petal CLI of the commit route/Cargo.lock
+      # pins, so the two must be the same commit. A petal-tooling-ref would make
+      # it package with another CLI, and it only warns about that, so refuse one.
+      - name: Check the release workflow pins the locked SDK commit
+        run: |
+          locked=$(grep -A2 '^name = "bloom-petal-sdk"$' route/Cargo.lock | sed -n 's/^source = "git+.*#\([0-9a-f]\{40\}\)"$/\1/p')
+          used=$(sed -n 's|^ *uses: bloom-directory/petal/.github/workflows/release-petal.yml@\([0-9a-f]\{40\}\)$|\1|p' .github/workflows/release.yml)
+          if [ -z "$locked" ] || [ "$locked" != "$used" ]; then
+            echo "::error file=.github/workflows/release.yml::release.yml runs release-petal.yml at ${used:-no full commit}, but route/Cargo.lock pins bloom-petal-sdk at ${locked:-no commit}; pin both to one commit"
+            exit 1
+          fi
+          if grep -Eq '^[[:space:]]*petal-tooling-ref[[:space:]]*:' .github/workflows/release.yml; then
+            echo "::error file=.github/workflows/release.yml::release.yml sets petal-tooling-ref; remove it so the release takes its CLI from the commit route/Cargo.lock pins"
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown, wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
-      - run: cargo install wasm-tools --version 1.255.0 --locked
-      - run: cargo test --manifest-path route/Cargo.toml
-      - run: cargo clippy --manifest-path route/Cargo.toml --all-targets -- -D warnings
+      # scripts/petal.sh installs the petal CLI of the SDK commit that
+      # route/Cargo.lock pins, and the wasm-tools release it builds with, so
+      # this cache follows the lockfile.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/bloom-petal
+          key: petal-tools-${{ runner.os }}-${{ hashFiles('route/Cargo.lock') }}
+      - run: cargo test --locked --manifest-path route/Cargo.toml
+      - run: cargo clippy --locked --manifest-path route/Cargo.toml --all-targets -- -D warnings
       - run: scripts/build.sh
+      - run: scripts/petal.sh check
   anvil:
     runs-on: ubuntu-latest
     steps:
