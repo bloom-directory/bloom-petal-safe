@@ -204,7 +204,7 @@ A build from before the routes carried `<index>` kept its records under the wall
 
 ## Development
 
-Run the Rust and component checks with `cargo test --manifest-path route/Cargo.toml`, `cargo clippy --manifest-path route/Cargo.toml --all-targets -- -D warnings`, and `scripts/build.sh`. The Anvil proof installs the official Safe 1.4.1 runtime and executes every supported transaction family against it, checking the Safe transaction encoding on-chain. It drives the Safe contracts directly rather than the compiled route, and installs only 1.4.1, so the 1.3.0 and 1.5.0 pinned deployments are not covered by it:
+Run the Rust and component checks with `cargo test --locked --manifest-path route/Cargo.toml`, `cargo clippy --locked --manifest-path route/Cargo.toml --all-targets -- -D warnings`, and `scripts/build.sh`. The Anvil proof installs the official Safe 1.4.1 runtime and executes every supported transaction family against it, checking the Safe transaction encoding on-chain. It drives the Safe contracts directly rather than the compiled route, and installs only 1.4.1, so the 1.3.0 and 1.5.0 pinned deployments are not covered by it:
 
 ```sh
 npm ci

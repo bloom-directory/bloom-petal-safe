@@ -14,6 +14,8 @@ publish = false
 #   cargo update --manifest-path route/Cargo.toml -p bloom-petal-sdk
 # then pin .github/workflows/release.yml to the same commit. CI fails while the
 # two differ.
+# Nothing checks that the rev is a release tag commit, only that it is on the
+# SDK master or in a release, so copy it from the tag.
 petal = { package = "bloom-petal-sdk", git = "https://github.com/bloom-directory/petal", rev = "f06f82cb1bd64e9e7764b2c76dc6fb6499ca30ae" }
 
 [lib]
